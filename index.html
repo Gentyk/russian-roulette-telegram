@@ -19,7 +19,7 @@ case 'game':h=heading(mode,'Раунд '+round+' из '+modes[mode])+wheel()+'<p
 case 'win':h=heading('Раунд пройден!','Игровые очки: '+wins)+wheel()+btn(round<modes[mode]?'Следующий раунд':'В клуб','next','gold')+btn('В клуб','home');break;
 case 'lose':h=heading('Раунд завершён','Попробуй другой режим')+wheel()+btn('Новая игра','again','gold')+btn('В клуб','home');break;
 case 'profile':h=heading('Профиль')+'<div class="panel stack"><p>Игрок клуба</p><p>Игровые очки: '+wins+'</p><p>Начато игр: '+games+'</p><p>Лучшая серия: '+best+'</p></div>';break;
-case 'missions':h=heading('Задания')+'<div class="panel">Пройти первый раунд</div><div class="panel">Начать три игры</div>';break;
+case 'missions':h=heading('Задания')+'<div class="panel stack"><strong>✦ Первый раунд</strong><small>'+(wins>0?'Выполнено':'В процессе')+'</small><progress max="1" value="'+Number(wins>0)+'"></progress></div><div class="panel stack"><strong>♜ Гость клуба</strong><small>'+Math.min(games,3)+' / 3 игры</small><progress max="3" value="'+Math.min(games,3)+'"></progress></div><div class="panel stack"><strong>◇ Серия</strong><small>'+Math.min(best,3)+' / 3 раунда</small><progress max="3" value="'+Math.min(best,3)+'"></progress></div>';break;
 case 'rank':h=heading('Рейтинг','Локальные результаты')+'<div class="panel">Твой результат: '+best+'</div>';break;
 case 'rules':h=heading('Правила')+'<div class="panel notice">Это условная игра с абстрактным диском. Открой сектор, чтобы получить результат случайного раунда. Можно завершить игру в любой момент. Очки не имеют денежной ценности.</div>'+btn('В клуб','home','gold');break;
 case 'settings':h=heading('Настройки')+btn('Звук: '+(sound?'вкл':'выкл'),'sound')+btn('Анимация: '+(motion?'вкл':'выкл'),'motion')+btn('В клуб','home');break;
