@@ -116,6 +116,7 @@ body[data-page=splash] #screen {gap:6px;grid-template-rows:minmax(min-content,1f
 #screen button[data-action=play] {min-height:56px;font-size:22px;letter-spacing:.05em}
 #screen button[data-action=play]::before,#screen button[data-action=play]::after {content:"";display:inline-block;width:6px;height:6px;transform:rotate(45deg);border:1px solid #f9d79c;vertical-align:middle;margin:0 22px 4px}
 body[data-page=splash] button.link-button {padding-block:8px;min-height:44px}
+body[data-page=splash] button[data-action=enable-media] {color:#ffd996;font-size:15px;border-color:#97663380}
 
 /* Club menu. */
 body[data-page=home] #screen {gap:9px;align-content:safe center}
@@ -343,7 +344,7 @@ function settingsView() {
     + '<div class="check">'+btn('Проверить звук','testaudio','gold')+audioStatus()
     + '<p class="notice" data-audio-test role="status" aria-live="polite"></p>'
     + '<p class="notice">Если звука нет — проверьте, что на телефоне выключен беззвучный режим</p></div></div>'
-    + '<div class="panel preferences">'+setting('Анимация','motion',motion)+setting('Вибрация','haptic',data.settings.haptic)
+    + '<div class="panel preferences">'+setting(tg && reduced() ? 'Вращение барабана' : 'Анимация','motion',motion && (!tg || !reduceSpin()))+setting('Вибрация','haptic',data.settings.haptic)
     + '<p class="notice">Системное уменьшение движения: '+(reduced()?'включено':'выключено')+'</p></div>'
     + (tg?.requestFullscreen?btn(tg.isFullscreen?'Выйти из полного экрана':'На весь экран','fullscreen'):'')
     + storageLine()+'<div class="pair">'+btn('Поделиться','share-project')+btn('О проекте','about')+'</div>'+btn('В клуб','home','link-button');
@@ -622,21 +623,112 @@ case 'lose':h='<div class="end-card"><span class="tag">Закрытый клуб
 } return h}
 let ac=null,master=null,musicBus=null,fxBus=null,musicTimer=null,phrase=0,soundReady=false;
 let resumePending=null,unlockedContext=null,hasAudioGesture=false,recoveryState='',testPending=false,testStatus='',testTimer=null,testGeneration=0;
-function updateAudioStatus(){soundReady=!!ac&&ac.state==='running'&&sound&&!document.hidden;document.querySelectorAll('.audio-hint').forEach(el=>{el.classList.toggle('audio-ok',soundReady);el.classList.toggle('audio-bad',!soundReady);el.textContent=!sound?'Звук выключен':soundReady?'Аудиосистема активна':'Нажми «Проверить звук», чтобы включить аудио'});document.querySelectorAll('[data-audio-test]').forEach(el=>el.textContent=testStatus)}
+function updateAudioStatus(){soundReady=!!ac&&ac.state==='running'&&sound&&inForeground();document.querySelectorAll('.audio-hint').forEach(el=>{el.classList.toggle('audio-ok',soundReady);el.classList.toggle('audio-bad',!soundReady);el.textContent=!sound?'Звук выключен':soundReady?'Аудиосистема активна':'Нажми «Проверить звук», чтобы включить аудио'});document.querySelectorAll('[data-audio-test]').forEach(el=>el.textContent=testStatus)}
 function setTestStatus(value){testStatus=value;updateAudioStatus()}
 function cancelTest(message=''){testGeneration++;testPending=false;clearTimeout(testTimer);testTimer=null;setTestStatus(message)}
-function playTestIfReady(){if(!testPending||!sound||document.hidden||ac?.state!=='running')return;testPending=false;const generation=testGeneration;const ctx=ac;try{const t=ctx.currentTime+.02;tone(440,t,.22,.26,fxBus);tone(660,t+.24,.3,.25,fxBus);const last=tone(880,t+.58,.2,.18,fxBus);setTestStatus('Тестовый сигнал воспроизводится');const cleanup=last.onended;last.onended=()=>{cleanup?.();if(generation!==testGeneration)return;clearTimeout(testTimer);testTimer=null;setTestStatus(ctx.state==='running'&&!document.hidden?'Тестовый сигнал завершён. Слышимость проверьте на телефоне.':'Тестовый сигнал прерван. Повторите проверку.')};}catch{cancelTest('Не удалось воспроизвести тестовый сигнал. Повторите проверку.')}}
-function audio(gesture=false){
- if(!sound||document.hidden)return false;
- if(gesture)hasAudioGesture=true;
- try{if(!ac||ac.state==='closed'){stopMusic();const A=window.AudioContext||window.webkitAudioContext;if(!A)return false;ac=new A();resumePending=null;unlockedContext=null;recoveryState='';master=ac.createGain();musicBus=ac.createGain();fxBus=ac.createGain();master.gain.value=.85;musicBus.gain.value=.35;fxBus.gain.value=.8;musicBus.connect(master);fxBus.connect(master);master.connect(ac.destination);const ctx=ac;ctx.onstatechange=()=>{if(ac!==ctx)return;syncAudio();if(ctx.state==='running'){recoveryState='';playTestIfReady()}else if((ctx.state==='suspended'||ctx.state==='interrupted')&&hasAudioGesture&&sound&&!document.hidden&&recoveryState!==ctx.state){recoveryState=ctx.state;requestResume(false)}}}
- // No await, timeout or promise chain before the first resume()/silent-buffer start in a trusted event.
- if(ac.state!=='running')requestResume(gesture);
- if(gesture&&unlockedContext!==ac){try{const src=ac.createBufferSource();src.buffer=ac.createBuffer(1,1,ac.sampleRate);src.connect(ac.destination);src.onended=()=>src.disconnect();src.start(0);unlockedContext=ac}catch{}}
- syncAudio();playTestIfReady();return true;}catch(e){console.warn('Audio initialization failed',e);updateAudioStatus();return false}}
-function requestResume(gesture=false){const ctx=ac;if(!ctx||ctx.state==='closed'||!sound||document.hidden||ctx.state==='running')return;if(resumePending&&!gesture)return;
+function playTestIfReady(){if(!testPending||!sound||!inForeground()||ac?.state!=='running')return;testPending=false;const generation=testGeneration;const ctx=ac;try{const t=ctx.currentTime+.02;tone(440,t,.22,.26,fxBus);tone(660,t+.24,.3,.25,fxBus);const last=tone(880,t+.58,.2,.18,fxBus);setTestStatus('Тестовый сигнал воспроизводится');const cleanup=last.onended;last.onended=()=>{cleanup?.();if(generation!==testGeneration)return;clearTimeout(testTimer);testTimer=null;setTestStatus(ctx.state==='running'&&inForeground()?'Тестовый сигнал завершён. Слышимость проверьте на телефоне.':'Тестовый сигнал прерван. Повторите проверку.')};}catch{cancelTest('Не удалось воспроизвести тестовый сигнал. Повторите проверку.')}}
+// Telegram can hide the Mini App without hiding the WebView's document.
+let telegramActive = true, pageAway = false;
+const inForeground = () => !document.hidden && !pageAway && telegramActive;
+let sessionType = null;
+
+function usePlayback(enabled) {
+  if (tg?.platform !== 'ios') return;
+  try {
+    const session = navigator.audioSession;
+    if (!session) return;
+    if (enabled && sessionType === null) {
+      const previous = session.type;
+      session.type = 'playback';
+      sessionType = previous;
+    } else if (!enabled && sessionType !== null) {
+      session.type = sessionType;
+      sessionType = null;
+    }
+  } catch {} // Some WebViews expose a read-only session.
+}
+
+let observedClock = -1, observedAt = 0;
+function checkAudioClock() {
+  if (!ac || ac.state === 'closed') return;
+  const now = performance.now();
+  if (observedClock !== ac.currentTime) {
+    observedClock = ac.currentTime;
+    observedAt = now;
+  } else if (now - observedAt > 1100 && (ac.state === 'running' || resumePending)) {
+    // A WebView can report a running context while its audio clock is frozen.
+    // Replace it only inside a subsequent gesture, where playback can restart.
+    const stale = ac;
+    stale.onstatechange = null;
+    stopMusic();
+    master.disconnect();
+    ac = null;
+    stale.close().catch(()=>{});
+  }
+}
+
+function audio(gesture=false) {
+  if (!sound || booting) return false;
+  if (gesture) hasAudioGesture = true;
+  if (!hasAudioGesture || !inForeground()) return false;
+  try {
+    usePlayback(music);
+    if (gesture) checkAudioClock();
+    if (!ac || ac.state === 'closed') {
+      stopMusic();
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return false;
+      const ctx = ac = new Audio();
+      observedClock = ac.currentTime;
+      observedAt = performance.now();
+      resumePending = unlockedContext = null;
+      recoveryState = '';
+      master = ac.createGain();
+      musicBus = ac.createGain();
+      fxBus = ac.createGain();
+      master.gain.value = .85;
+      musicBus.gain.value = tg?.platform === 'ios' ? .55 : .35;
+      fxBus.gain.value = .8;
+      musicBus.connect(master);
+      fxBus.connect(master);
+      master.connect(ac.destination);
+      ctx.onstatechange = () => {
+        if (ac !== ctx) return;
+        syncAudio();
+        if (ctx.state === 'running') {
+          recoveryState = '';
+          playTestIfReady();
+        } else if (['suspended','interrupted'].includes(ctx.state) && sound &&
+                   inForeground() && recoveryState !== ctx.state) {
+          recoveryState = ctx.state;
+          requestResume();
+        }
+      };
+    }
+    // Both operations must run synchronously inside the user gesture on iOS.
+    if (ac.state !== 'running') requestResume(gesture);
+    if (gesture && unlockedContext !== ac) {
+      try {
+        const src = ac.createBufferSource();
+        src.buffer = ac.createBuffer(1,1,ac.sampleRate);
+        src.connect(ac.destination);
+        src.onended = () => src.disconnect();
+        src.start(0);
+        unlockedContext = ac;
+      } catch {}
+    }
+    syncAudio();
+    playTestIfReady();
+    return true;
+  } catch (e) {
+    console.warn('Audio initialization failed', e);
+    updateAudioStatus();
+    return false;
+  }
+}
+function requestResume(gesture=false){const ctx=ac;if(!ctx||ctx.state==='closed'||!sound||!inForeground()||ctx.state==='running')return;if(resumePending&&!gesture)return;
  let promise;try{promise=Promise.resolve(ctx.resume())}catch(e){promise=Promise.reject(e)}
- const pending=promise.catch(async e=>{if(e?.name==='InvalidStateError'&&ctx===ac&&ctx.state!=='closed'&&sound&&!document.hidden){try{await ctx.suspend();if(ctx===ac&&sound&&!document.hidden)await ctx.resume()}catch{}}}).then(()=>{if(ctx===ac){syncAudio();playTestIfReady()}}).finally(()=>{if(resumePending===pending)resumePending=null});resumePending=pending;
+ const pending=promise.catch(async e=>{if(e?.name==='InvalidStateError'&&ctx===ac&&ctx.state!=='closed'&&sound&&inForeground()){try{await ctx.suspend();if(ctx===ac&&sound&&inForeground())await ctx.resume()}catch{}}}).then(()=>{if(ctx===ac){syncAudio();playTestIfReady()}}).finally(()=>{if(resumePending===pending)resumePending=null});resumePending=pending;
 }
 function testAudio(){cancelTest();sound=true;save();testPending=true;setTestStatus('Запуск тестового сигнала…');const generation=testGeneration;testTimer=setTimeout(()=>{if(generation===testGeneration)cancelTest('Не удалось подтвердить воспроизведение. Нажмите «Проверить звук» ещё раз.')},3500);if(!audio(true))cancelTest('Аудиосистема недоступна.');render();updateAudioStatus()}
 function tone(freq,at,length,volume,bus,shape='sine',end=freq){const o=ac.createOscillator(),g=ac.createGain();o.type=shape;o.frequency.setValueAtTime(freq,at);o.frequency.exponentialRampToValueAtTime(end,at+length);g.gain.setValueAtTime(.001,at);g.gain.exponentialRampToValueAtTime(volume,at+.012);g.gain.exponentialRampToValueAtTime(.001,at+length);o.connect(g);g.connect(bus);o.start(at);o.stop(at+length+.015);o.onended=()=>{o.disconnect();g.disconnect()};return o}
@@ -662,7 +754,7 @@ function musicBar(session, t) {
 
 function scheduleMusic(session) {
   if (track !== session) return;
-  if (ac.state !== 'running' || document.hidden || !sound || !music) {
+  if (ac.state !== 'running' || !inForeground() || !sound || !music) {
     stopMusic();
     return;
   }
@@ -691,7 +783,7 @@ function stopMusic() {
   track = null;
   const ctx = session.output.context;
   const now = ctx.currentTime;
-  const fade = !document.hidden && ctx.state === 'running' ? .025 : 0;
+  const fade = inForeground() && ctx.state === 'running' ? .025 : 0;
   if (fade) {
     session.output.gain.setValueAtTime(1, now);
     session.output.gain.linearRampToValueAtTime(0, now + fade);
@@ -702,20 +794,46 @@ function stopMusic() {
 }
 
 function syncAudio() {
+  usePlayback(!!ac && ac.state !== 'closed' && hasAudioGesture && inForeground() && sound && music);
   if (!ac) return;
-  const active = sound && !document.hidden && ac.state === 'running';
+  const active = sound && inForeground() && ac.state === 'running';
   master.gain.setTargetAtTime(active ? .85 : 0, ac.currentTime, .03);
   if (!active || !music) stopMusic();
   else if (!track) startMusic();
   updateAudioStatus();
 }
 
-function effect(type){try{if(!sound||document.hidden||!audio())return;master.gain.setTargetAtTime(.85,ac.currentTime,.02);const t=ac.currentTime+.015;const play=(f,d,l,v,s='triangle',e=f)=>tone(f,t+d,l,v,fxBus,s,e);switch(type){case 'enter':play(196,0,.3,.16);play(293.66,.12,.4,.12);break;case 'reload':play(980,0,.07,.12,'triangle',420);play(520,.09,.08,.13,'triangle',220);play(830,.19,.06,.1,'triangle',360);break;case 'spin':for(let i=0;i<5;i++)play(720-i*60,i*.085,.055,.095,'triangle',180);break;case 'stop':play(310,0,.075,.10,'triangle',150);break;case 'empty':play(780,0,.05,.27,'triangle',200);break;case 'misfire':play(460,0,.05,.22,'triangle',160);play(210,.08,.11,.18,'triangle',90);play(350,.2,.06,.12,'triangle',140);break;case 'hit':play(90,0,.28,.38,'triangle',36);play(680,.01,.06,.25,'square',100);break;case 'test':play(440,0,.22,.26);play(660,.24,.3,.25);play(880,.58,.2,.18);break;case 'win':[261.63,329.63,392,523.25].forEach((f,i)=>play(f,.09+i*.10,.32,.14));break;case 'lose':play(196,.1,.28,.13);play(130.81,.28,.45,.12);break;default:play(440,0,.06,.045)}}catch{}}
-function unlockOnGesture(e){if(e.isTrusted&&sound)audio(true)}
-document.addEventListener('touchend',unlockOnGesture,{capture:true,passive:true});document.addEventListener('click',unlockOnGesture,{capture:true,passive:true});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelTest();syncAudio();if(ac&&ac.state!=='closed')ac.suspend().catch(()=>{})}else if(ac&&sound){recoveryState='';requestResume(true);syncAudio()}});
+function effect(type){try{if(!sound||!inForeground()||!audio())return;master.gain.setTargetAtTime(.85,ac.currentTime,.02);const t=ac.currentTime+.015;const play=(f,d,l,v,s='triangle',e=f)=>tone(f,t+d,l,v,fxBus,s,e);switch(type){case 'enter':play(196,0,.3,.16);play(293.66,.12,.4,.12);break;case 'reload':play(980,0,.07,.12,'triangle',420);play(520,.09,.08,.13,'triangle',220);play(830,.19,.06,.1,'triangle',360);break;case 'spin':for(let i=0;i<5;i++)play(720-i*60,i*.085,.055,.095,'triangle',180);break;case 'stop':play(310,0,.075,.10,'triangle',150);break;case 'empty':play(780,0,.05,.27,'triangle',200);break;case 'misfire':play(460,0,.05,.22,'triangle',160);play(210,.08,.11,.18,'triangle',90);play(350,.2,.06,.12,'triangle',140);break;case 'hit':play(90,0,.28,.38,'triangle',36);play(680,.01,.06,.25,'square',100);break;case 'test':play(440,0,.22,.26);play(660,.24,.3,.25);play(880,.58,.2,.18);break;case 'win':[261.63,329.63,392,523.25].forEach((f,i)=>play(f,.09+i*.10,.32,.14));break;case 'lose':play(196,.1,.28,.13);play(130.81,.28,.45,.12);break;default:play(440,0,.06,.045)}}catch{}}
+function unlockOnGesture(e) {
+  if (e.isTrusted && !booting && sound) audio(true);
+}
+for (const name of ['pointerup','touchend','click']) {
+  document.addEventListener(name, unlockOnGesture, {capture:true, passive:true});
+}
+function updatePlayback() {
+  const active = inForeground();
+  spinVisibility?.(active);
+  observedClock = -1;
+  unlockedContext = null;
+  if (!active) {
+    cancelTest();
+    syncAudio();
+    if (ac && ac.state !== 'closed') ac.suspend().catch(()=>{});
+  } else if (hasAudioGesture && sound) {
+    recoveryState = '';
+    audio();
+  }
+}
+document.addEventListener('visibilitychange',updatePlayback);
+window.addEventListener('pagehide',()=>{pageAway=true;updatePlayback()});
+window.addEventListener('pageshow',()=>{pageAway=false;updatePlayback()});
+function observeTelegram(t) {
+  telegramActive = t.isActive !== false;
+  sdk(()=>t.onEvent('activated',()=>{telegramActive=true;updatePlayback()}));
+  sdk(()=>t.onEvent('deactivated',()=>{telegramActive=false;updatePlayback()}));
+}
 function draw(){return Math.floor(Math.random()*6)}
-function act(a){if(/^ammo[1-4]$/.test(a)){if(page==='game'&&phase==='ready'){count=Number(a.slice(4));slots=Array.from({length:6},(_,n)=>n<count);picked=null;haptic('light');effect('reload');render()}return}switch(a){case 'home':case 'rules':case 'missions':go(a);break;case 'classic':start('Классика');break;case 'challenge':start('Испытание');break;case 'spin':if(page!=='game'||!['ready','reveal'].includes(phase))return;picked=null;selected=draw();phase='spinning';effect('spin');startWaitingAnimation();break;case 'edit':if(page==='game'&&phase==='reveal'){selected=null;phase='ready';render()}break;case 'reveal':if(page!=='game'||phase!=='reveal'||selected===null)return;shown=!slots[selected]?'empty':Math.random()<.1?'misfire':'hit';selected=null;phase='resolving';haptic(shown==='hit'?'medium':'soft');effect(shown);render();{const token=serial;setTimeout(()=>{if(token!==serial||page!=='game'||phase!=='resolving')return;if(shown!=='hit'){wins+=100;streak++;runScore++;best=Math.max(best,streak);if(runScore===1)events.track('first_round',{mode:'classic'});if(round===modes[mode])recordClassic();save();effect('win');go('win')}else{recordClassic();streak=0;save();effect('lose');go('lose')}},motion&&!reduced()?1050:0)}break;case 'next':if(round<modes[mode]){round++;phase='ready';selected=null;shown=null;go('game');effect('reload')}else go('home');break;case 'exit':recordClassic();streak=0;save();go('home');break;case 'again':start(mode);break;case 'sound':sound=!sound;if(!sound)cancelTest();save();if(sound)audio(true);syncAudio();render();updateAudioStatus();break;case 'testaudio':testAudio();break;case 'music':music=!music;save();syncAudio();render();break;case 'motion':motion=!motion;save();render();break}}
+function act(a){if(/^ammo[1-4]$/.test(a)){if(page==='game'&&phase==='ready'){count=Number(a.slice(4));slots=Array.from({length:6},(_,n)=>n<count);picked=null;haptic('light');effect('reload');render()}return}switch(a){case 'home':case 'rules':case 'missions':go(a);break;case 'classic':start('Классика');break;case 'challenge':start('Испытание');break;case 'spin':if(page!=='game'||!['ready','reveal'].includes(phase))return;picked=null;selected=draw();phase='spinning';effect('spin');startWaitingAnimation();break;case 'edit':if(page==='game'&&phase==='reveal'){selected=null;phase='ready';render()}break;case 'reveal':if(page!=='game'||phase!=='reveal'||selected===null)return;shown=!slots[selected]?'empty':Math.random()<.1?'misfire':'hit';selected=null;phase='resolving';haptic(shown==='hit'?'medium':'soft');effect(shown);render();{const token=serial;setTimeout(()=>{if(token!==serial||page!=='game'||phase!=='resolving')return;if(shown!=='hit'){wins+=100;streak++;runScore++;best=Math.max(best,streak);if(runScore===1)events.track('first_round',{mode:'classic'});if(round===modes[mode])recordClassic();save();effect('win');go('win')}else{recordClassic();streak=0;save();effect('lose');go('lose')}},motion&&!reduced()?1050:0)}break;case 'next':if(round<modes[mode]){round++;phase='ready';selected=null;shown=null;go('game');effect('reload')}else go('home');break;case 'exit':recordClassic();streak=0;save();go('home');break;case 'again':start(mode);break;case 'sound':sound=!sound;if(!sound)cancelTest();save();if(sound)audio(true);syncAudio();render();updateAudioStatus();break;case 'testaudio':testAudio();break;case 'music':music=!music;save();syncAudio();render();break;case 'motion':allowDrum(!motion||!!tg&&reduceSpin());save();render();break;case 'enable-media':enableMedia();break}}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.slot!==undefined){if(sound)syncAudio();pickSlot(Number(b.dataset.slot));return}if(sound){audio();syncAudio();if(page==='splash')effect('enter');else if(!['classic','challenge','duel','spin','reveal','next','again','sound','music'].includes(b.dataset.action))effect('click')}if(b.dataset.go)go(b.dataset.go);else if(b.dataset.action)act(b.dataset.action)});document.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-slot]');if(!b||page!=='game'||phase!=='ready'||!slots[Number(b.dataset.slot)])return;drag={from:Number(b.dataset.slot),id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};b.setPointerCapture?.(e.pointerId)});
 document.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>8){drag.moved=true;let ghost=$('drag-ghost');if(!ghost){ghost=document.createElement('div');ghost.id='drag-ghost';ghost.className='drag-ghost';document.body.append(ghost)}ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');document.querySelectorAll('.drop-target').forEach(x=>x.classList.remove('drop-target'));if(el&&!slots[Number(el.dataset.slot)])el.classList.add('drop-target')}});
 document.addEventListener('pointerup',e=>{if(!drag||drag.id!==e.pointerId)return;const d=drag;drag=null;$('drag-ghost')?.remove();document.querySelectorAll('.drop-target').forEach(x=>x.classList.remove('drop-target'));if(!d.moved)return;const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');if(el){if(sound)syncAudio();moveSlot(d.from,Number(el.dataset.slot))}e.preventDefault();suppressClick=true;setTimeout(()=>suppressClick=false,250)});
@@ -747,7 +865,7 @@ function updateStorage(s){storageStatus=s;showStorage()}
 async function flushCloud(){if(!cloudReady||cloudBusy||cloudPending===null)return;cloudBusy=true;const value=cloudPending;cloudPending=null;try{if(await cloudCall('setItem',KEY,value)!==true)throw Error('not stored');updateStorage('Облако Telegram · сохранено'+(localOK?' + копия на устройстве':''))}catch{cloudReady=false;updateStorage(localOK?'Облако недоступно · копия на устройстве':'Ошибка сохранения · только в памяти')}finally{cloudBusy=false;if(cloudReady&&cloudPending!==null)flushCloud()}}
 function save(){if(booting)return;const raw=collect();const ok=writeLocal(scope,raw);if(raw.length>4096){updateStorage(ok?'Размер превышен · копия на устройстве':'Ошибка сохранения');return}if(cloudReady){cloudPending=raw;updateStorage('Облако Telegram · сохранение…');flushCloud()}else updateStorage(ok?(tg?'Облако недоступно · копия на устройстве':'Локально · это устройство'):'Хранилище недоступно · только в памяти')}
 function refreshPeriod(){const d=dayNum(),w=weekNum();if(data.day!==d){data.day=d;data.dayCount=0}if(data.week!==w){data.week=w;data.weekCount=0}data.claims=data.claims.filter(k=>k.startsWith('a')||k==='d'+d||k==='w'+w);if(data.seen!==d){if(data.seen===d-1){data.days=cap(data.days+1);events.track('returned_next_day')}else data.days=1;data.seen=d}currentDate=d}
-async function loadProgress(){scope=tg&&Number.isSafeInteger(user?.id)&&user.id>0?KEY+'-tg-'+String(user.id):KEY;const scoped=clean(parse(readLocal(scope)));const legacyClaimed=readLocal('club-legacy-migrated')==='yes';let chosen=scoped||(!legacyClaimed?migrate():fresh());if(tg?.CloudStorage&&user?.id){try{const raw=await cloudCall('getItem',KEY);const remote=clean(parse(raw));if(raw&&!remote)throw Error('unsupported version');if(remote&&(!scoped||remote.updated>=scoped.updated))chosen=remote;cloudReady=true}catch{cloudReady=false}}apply(chosen);refreshPeriod();booting=false;save();if(localOK)writeLocal('club-legacy-migrated','yes');render();events.track('opened')}
+async function loadProgress(){scope=tg&&Number.isSafeInteger(user?.id)&&user.id>0?KEY+'-tg-'+String(user.id):KEY;const scoped=clean(parse(readLocal(scope)));const legacyClaimed=readLocal('club-legacy-migrated')==='yes';let chosen=scoped||(!legacyClaimed?migrate():fresh());if(tg?.CloudStorage&&user?.id){try{const raw=await cloudCall('getItem',KEY);const remote=clean(parse(raw));if(raw&&!remote)throw Error('unsupported version');if(remote&&(!scoped||remote.updated>=scoped.updated))chosen=remote;cloudReady=true}catch{cloudReady=false}}apply(chosen);drumOptIn=!!tg&&motion&&reduced()&&readLocal(scope+'-drum')==='yes';refreshPeriod();booting=false;save();if(localOK)writeLocal('club-legacy-migrated','yes');render();events.track('opened')}
 const eventNames=new Set(['opened','play_clicked','first_round','share','returned_next_day','mission_completed']);
 const events=Object.freeze({track(name,params={}){if(!eventNames.has(name))return;const safe={};if(Object.hasOwn(modeNames,params.mode))safe.mode=params.mode;if(typeof params.mission==='string'&&/^[dwa][1-3]?$/.test(params.mission))safe.mission=params.mission;const item={name,at:Date.now(),params:safe};let arr=parse(readLocal('club-events-v1'));if(!Array.isArray(arr))arr=[];arr.push(item);writeLocal('club-events-v1',JSON.stringify(arr.slice(-100)));console.info('[club event]',item)},async flush(){return API.sendEvents()}});
 function notify(text){$('toast').textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',3000)}
@@ -758,7 +876,7 @@ function sdk(fn){try{fn()}catch{}}
 function syncInsets(){for(const k of ['top','bottom','left','right']){const a=Number(tg?.safeAreaInset?.[k])||0,b=Number(tg?.contentSafeAreaInset?.[k])||0;document.documentElement.style.setProperty('--tg-'+k,Math.max(0,Math.min(150,a+b))+'px')}// Keep the club palette independent of themeParams.
 }
 function syncNative(){if(!tg)return;sdk(()=>{if(page==='splash')tg.BackButton?.hide();else tg.BackButton?.show()});sdk(()=>{if(page==='game')tg.enableClosingConfirmation?.();else tg.disableClosingConfirmation?.()});syncInsets()}
-function connectTelegram(){const t=window.Telegram?.WebApp;if(!t||(!t.initData&&!t.initDataUnsafe?.user))return;tg=t;user=t.initDataUnsafe?.user||null;document.body.classList.toggle('telegram',!!t.BackButton?.onClick);sdk(()=>t.ready());sdk(()=>t.expand());sdk(()=>t.setHeaderColor('#12100f'));sdk(()=>t.setBackgroundColor('#12100f'));sdk(()=>t.setBottomBarColor?.('#12100f'));sdk(()=>t.BackButton?.onClick(back));for(const name of ['themeChanged','safeAreaChanged','contentSafeAreaChanged','fullscreenChanged','viewportChanged'])sdk(()=>t.onEvent(name,()=>{syncInsets();if(name==='fullscreenChanged'&&page==='settings')render()}));syncNative()}
+function connectTelegram(){const t=window.Telegram?.WebApp;if(!t||(!t.initData&&!t.initDataUnsafe?.user))return;tg=t;observeTelegram(t);user=t.initDataUnsafe?.user||null;document.body.classList.toggle('telegram',!!t.BackButton?.onClick);sdk(()=>t.ready());sdk(()=>t.expand());sdk(()=>t.setHeaderColor('#12100f'));sdk(()=>t.setBackgroundColor('#12100f'));sdk(()=>t.setBottomBarColor?.('#12100f'));sdk(()=>t.BackButton?.onClick(back));for(const name of ['themeChanged','safeAreaChanged','contentSafeAreaChanged','fullscreenChanged','viewportChanged'])sdk(()=>t.onEvent(name,()=>{syncInsets();if(name==='fullscreenChanged'&&page==='settings')render()}));syncNative()}
 function parseChallenge(){const raw=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('startapp')||'';if(typeof raw!=='string'||raw.length>40)return null;const m=/^c_([a-z]+)_([1-9][0-9]{0,2})$/.exec(raw);return m&&Object.hasOwn(modeNames,m[1])?{mode:m[1],n:Number(m[2])}:null}
 function modeKey(){return mode==='Испытание'?'challenge':'classic'}
 function record(m,n,p){comparison='';n=cap(n,999);refreshPeriod();data.records[m]=Math.max(data.records[m]||0,n);data.history.unshift({m,d:dayNum(),n,p:cap(p,100000)});data.history=data.history.slice(0,12);data.total=cap(data.total+1);if(challenge&&challenge.mode===m){const result=n>challenge.n?'Результат выше указанного в ссылке':n===challenge.n?'Результат совпал':'Результат ниже указанного в ссылке';comparison=result+' · '+n+' / '+challenge.n;notify(comparison)}save()}
@@ -778,12 +896,42 @@ function missionList(){refreshPeriod();const items=[['a1','Достижение'
 function missionHtml(){return missionList().map(([id,title,desc,v,max,award])=>'<div class="panel stack"><span class="tag">'+title+'</span><strong>'+desc+'</strong><small>'+Math.min(v,max)+' / '+max+' · '+award+' очков</small><progress aria-label="'+desc+'" max="'+max+'" value="'+Math.min(v,max)+'"></progress>'+(data.claims.includes(id)?'<p class="muted">Награда получена</p>':v>=max?btn('Получить награду','claim-'+id,'gold'):'')+'</div>').join('')}
 function dailyPanel(){refreshPeriod();return '<div class="panel daily"><strong>Серия посещений: '+data.days+' дн.</strong><small>Новый день в 00:00 UTC. Без обязательных игр.</small>'+(data.bonus===dayNum()?'<span class="muted">Бонус сегодня получен</span>':btn('Забрать 30 очков','bonus','gold'))+'</div>'}
 function skinHtml(){return Object.entries(SKINS).map(([id,x])=>'<div class="panel stack"><strong>'+x.name+'</strong><div class="skin-preview" style="--sample:'+x.color+'"></div>'+(data.skin===id?'<small>Выбрано</small>':btn(data.owned.includes(id)?'Выбрать':'Открыть за '+x.price+' очков','skin-'+id,data.owned.includes(id)?'':'gold'))+'</div>').join('')}
-let spinReduced = false;
+// An exception for this device's drum only. Never change OS preferences or
+// turn motion and sound back on merely because a saved game was loaded.
+let drumOptIn = false;
+const reduceSpin = () => reduced() && !drumOptIn;
+function allowDrum(value) {
+  motion = value;
+  drumOptIn = !!tg && value && reduced();
+  if (tg) writeLocal(scope+'-drum', drumOptIn ? 'yes' : 'no');
+}
+function mediaOption() {
+  if (booting || !tg) return '';
+  const silent = !music || !sound, still = !motion || reduceSpin();
+  if (!silent && !still) return '';
+  const label = silent && still ? 'Включить музыку и вращение' :
+    silent ? 'Включить музыку' : 'Включить вращение';
+  return btn(label,'enable-media','link-button');
+}
+function enableMedia() {
+  if (!tg || page !== 'splash') return;
+  sound = music = true;
+  allowDrum(true);
+  audio(true);
+  save();
+  render();
+}
+let spinReduced = false, spinVisibility = null;
 let spinFrame = 0, spinEndTimer = 0;
 const spinDuration = 1580;
 
 function cancelSpin() {
-  cancelAnimationFrame(spinFrame);
+  spinVisibility = null;
+  cancelDraw();
+}
+
+function cancelDraw() {
+  window.cancelAnimationFrame?.(spinFrame);
   clearTimeout(spinEndTimer);
   spinFrame = spinEndTimer = 0;
 }
@@ -801,7 +949,7 @@ function drumAngle(t) {
 
 function startWaitingAnimation() {
   cancelSpin();
-  spinReduced = reduced();
+  spinReduced = reduceSpin();
   const token = serial;
   const duration = !motion ? 0 : spinReduced ? 700 : spinDuration;
   render();
@@ -819,26 +967,36 @@ function startWaitingAnimation() {
     spinEndTimer = setTimeout(finish, duration);
     return;
   }
-  // Keep the first turn visible even if the WebView stalls drawing the scene.
-  // A separate deadline also completes the round when frames are suspended.
-  spinEndTimer = setTimeout(finish, duration + 900);
+  // Race the next frame with a timer. The winner cancels the other callback,
+  // so a throttled WebView still draws the turn on one shared timeline.
   const paint = drumPainter(surface);
   let last = performance.now(), elapsed = 0;
-  function frame(now) {
-    if (!current() || !surface.isConnected) return;
-    elapsed += Math.min(65, Math.max(0, now - last));
-    last = now;
-    if (elapsed >= duration || reduced() || !motion) return finish();
-    paint(drumAngle(elapsed / duration));
-    spinFrame = requestAnimationFrame(frame);
+  function schedule() {
+    spinEndTimer = setTimeout(frame, 50);
+    spinFrame = window.requestAnimationFrame?.(frame) || 0;
   }
-  spinFrame = requestAnimationFrame(frame);
+  function frame() {
+    if (!current() || !inForeground()) return;
+    cancelDraw();
+    const now = performance.now();
+    elapsed += Math.min(80, Math.max(0, now - last));
+    last = now;
+    if (elapsed >= duration || reduceSpin() || !motion || !surface.isConnected) return finish();
+    paint(drumAngle(elapsed / duration));
+    schedule();
+  }
+  spinVisibility = active => {
+    cancelDraw();
+    last = performance.now();
+    if (active && current()) schedule();
+  };
+  if (inForeground()) schedule();
 }
 const baseGo=go,baseAct=act;
 function render(){if(page==='game'&&phase==='spinning'&&document.body.dataset.page==='game'&&document.querySelector('.side-stage.turning'))return;const focusedSetting=page==='settings' && document.activeElement?.closest('.preferences') ? document.activeElement.dataset.action : null;
 let h=null;switch(page){
 case 'game':h=roundView();break;
-case 'splash':h='<div class="hero"><div class="emblem">'+icon('classic')+'</div><p class="tag">Петербург · Ночь · 18+</p><h1>РУССКАЯ<br>РУЛЕТКА</h1><p>Закрытый клуб</p><div id="welcome-person"></div></div>'+challengePanel()+ (booting?'<button disabled>Загрузка прогресса…</button>':btn('Играть','play','primary'))+btn('Правила','rules','link-button');break;
+case 'splash':h='<div class="hero"><div class="emblem">'+icon('classic')+'</div><p class="tag">Петербург · Ночь · 18+</p><h1>РУССКАЯ<br>РУЛЕТКА</h1><p>Закрытый клуб</p><div id="welcome-person"></div></div>'+challengePanel()+ (booting?'<button disabled>Загрузка прогресса…</button>':btn('Играть','play','primary'))+mediaOption()+btn('Правила','rules','link-button');break;
 case 'intro':{const lessons=[['Добро пожаловать','Все действия вымышленные. Очки не имеют денежной ценности.'],['Выбирай режим','В «Классике» три раунда, в «Испытании» — пять.'],['Личный прогресс','Результаты, настройки и косметика сохраняются. Глобального рейтинга нет.']];h=heading('Знакомство с клубом','Шаг '+(introStep+1)+' / 3')+'<div class="panel lesson"><h2>'+lessons[introStep][0]+'</h2><p>'+lessons[introStep][1]+'</p></div>'+btn(introStep===2?'Готово':'Далее','intro-next','gold')+btn('Пропустить','intro-skip');break}
 case 'home':h=heading('Закрытый клуб','Выбери режим')+'<div id="welcome-person"></div>'+challengePanel()+menu('Классика','Три виртуальных раунда','classic')+menu('Испытание','Пять виртуальных раундов','challenge')+dailyPanel()+'<div class="pair">'+btn('Косметика','skins')+btn('О проекте','about','link-button')+'</div>';break;
 case 'win':case 'lose':h=roundView()+shareButtons();break;
@@ -872,7 +1030,13 @@ function back(){if(page==='splash')return;const target=navStack.at(-1)|| (page==
 go=function(next,isBack=false){if(booting)return;const prev=page;if((prev==='game'||prev==='win')&&!['game','win','lose'].includes(next)){if(prev==='game'&&!window.confirm('Завершить текущую игру и выйти?'))return;recordClassic();next=next==='game'?'home':next}if(next!==prev){if(isBack)navStack.pop();else if(['rules','about','settings','skins'].includes(next))navStack.push(['game','win','lose'].includes(prev)?'home':prev);else navStack=[]}baseGo(next);if(prev!==page){$('screen').focus({preventScroll:true});window.scrollTo(0,0)}};
 act=function(a){if(booting)return;if(currentDate!==dayNum()){refreshPeriod();save()}if(a.startsWith('claim-')){const item=missionList().find(x=>x[0]===a.slice(6));if(item&&item[3]>=item[4]&&!data.claims.includes(item[0])){data.claims.push(item[0]);wins=cap(wins+item[5]);save();events.track('mission_completed',{mission:item[0][0]});notify('Награда получена: +'+item[5]);render()}return}if(a.startsWith('skin-')){const id=a.slice(5),x=SKINS[id];if(!Object.hasOwn(SKINS,id))return;if(!data.owned.includes(id)){if(wins<x.price)return notify('Недостаточно очков');wins-=x.price;data.owned.push(id)}data.skin=id;save();render();return}switch(a){case 'play':events.track('play_clicked');introStep=0;return go(data.intro?'home':'intro');case 'intro-next':if(introStep<2){introStep++;return render()}case 'intro-skip':data.intro=true;save();return go('home');case 'back':return back();case 'about':case 'skins':return go(a);case 'challenge-start':if(!challenge)return;return start(modeNames[challenge.mode]);case 'bonus':refreshPeriod();if(data.bonus!==dayNum()){data.bonus=dayNum();wins=cap(wins+30);save();notify('+30 очков');render()}return;case 'share':return shareLink();case 'share-project':return shareProject();case 'card':return shareCard();case 'download-card':return downloadCard();case 'copy-result':return copyResult();case 'haptic':data.settings.haptic=!data.settings.haptic;save();render();return;case 'fullscreen':sdk(()=>tg.isFullscreen?tg.exitFullscreen():tg.requestFullscreen());return;case 'exit':return go('home');default:return baseAct(a)}};
 $('back').onclick=back;$('settings').onclick=()=>go('settings');render();
-const motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)');const onMotionChange=()=>{if(page==='settings')render()};if(motionQuery?.addEventListener)motionQuery.addEventListener('change',onMotionChange);else motionQuery?.addListener?.(onMotionChange);
+const motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)');const onMotionChange=()=>{
+  if (drumOptIn) {
+    drumOptIn=false;
+    writeLocal(scope+'-drum','no');
+  }
+  if(page==='settings'||page==='splash')render();
+};if(motionQuery?.addEventListener)motionQuery.addEventListener('change',onMotionChange);else motionQuery?.addListener?.(onMotionChange);
 let started=false;function boot(){if(started)return;started=true;connectTelegram();challenge=parseChallenge();loadProgress()}
 if(window.Telegram?.WebApp)boot();else{const script=document.createElement('script');script.src='https://telegram.org/js/telegram-web-app.js';script.onload=boot;script.onerror=boot;document.head.append(script);setTimeout(boot,3500)}
 
