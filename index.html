@@ -344,12 +344,12 @@ function settingsView() {
     + '<div class="check">'+btn('Проверить звук','testaudio','gold')+audioStatus()
     + '<p class="notice" data-audio-test role="status" aria-live="polite"></p>'
     + '<p class="notice">Если звука нет — проверьте, что на телефоне выключен беззвучный режим</p></div></div>'
-    + '<div class="panel preferences">'+setting(tg && reduced() ? 'Вращение барабана' : 'Анимация','motion',motion && (!tg || !reduceSpin()))+setting('Вибрация','haptic',data.settings.haptic)
+    + '<div class="panel preferences">'+setting('Вращение барабана','motion',motion)+setting('Вибрация','haptic',data.settings.haptic)
     + '<p class="notice">Системное уменьшение движения: '+(reduced()?'включено':'выключено')+'</p></div>'
     + (tg?.requestFullscreen?btn(tg.isFullscreen?'Выйти из полного экрана':'На весь экран','fullscreen'):'')
     + storageLine()+'<div class="pair">'+btn('Поделиться','share-project')+btn('О проекте','about')+'</div>'+btn('В клуб','home','link-button');
 }
-const wheel=(waiting=false)=>'<div class="wheel-wrap"><span class="pointer" aria-hidden="true">▼</span><div class="disc'+(waiting?' club-wait'+(spinReduced?' club-wait-reduced':''):'')+'" '+(waiting?'aria-hidden="true"':'aria-label="Размещение виртуальных патронов"')+'>'+slots.map((full,n)=>waiting?'<span class="chamber" style="--n:'+n+'"></span>':'<button class="chamber '+(full?'loaded ':'')+(picked===n?'picked':'')+'" data-slot="'+n+'" style="--n:'+n+'" aria-label="Сектор '+(n+1)+': '+(full?'патрон':'пусто')+'" aria-pressed="'+(picked===n)+'"></button>').join('')+'<b>✦</b></div></div>';
+const wheel=(waiting=false)=>'<div class="wheel-wrap"><span class="pointer" aria-hidden="true">▼</span><div class="disc'+(waiting?' club-wait'+(reduced()?' club-wait-reduced':''):'')+'" '+(waiting?'aria-hidden="true"':'aria-label="Размещение виртуальных патронов"')+'>'+slots.map((full,n)=>waiting?'<span class="chamber" style="--n:'+n+'"></span>':'<button class="chamber '+(full?'loaded ':'')+(picked===n?'picked':'')+'" data-slot="'+n+'" style="--n:'+n+'" aria-label="Сектор '+(n+1)+': '+(full?'патрон':'пусто')+'" aria-pressed="'+(picked===n)+'"></button>').join('')+'<b>✦</b></div></div>';
 const ammo=()=>'<div class="ammo"><p class="tag">Виртуальные патроны</p><div class="ammo-row">'+[1,2,3,4].map(n=>'<button data-action="ammo'+n+'" aria-pressed="'+(n===count)+'">'+n+'</button>').join('')+'</div><small>Перетащи патрон в пустую ячейку или нажми на него, затем на ячейку.</small></div>';
 // The star is a visual reference only. The illustration never receives the round result.
 const drumArtwork = Array.from({length:6}, (_, i) => `
@@ -599,7 +599,7 @@ const sideArt = `<svg viewBox="0 0 420 240" role="img" aria-label="Игрово�
 </g>`;
 
 function side() {
-  const state = phase === 'spinning' && motion && !spinReduced ? 'turning'
+  const state = phase === 'spinning' && motion ? 'turning'
     : phase === 'resolving' && page === 'game' ? shown : '';
   return `<div class="side-stage ${state}">${sideArt}
 <g transform="translate(385 65) scale(.74) translate(-369 -88)">
@@ -833,7 +833,7 @@ function observeTelegram(t) {
   sdk(()=>t.onEvent('deactivated',()=>{telegramActive=false;updatePlayback()}));
 }
 function draw(){return Math.floor(Math.random()*6)}
-function act(a){if(/^ammo[1-4]$/.test(a)){if(page==='game'&&phase==='ready'){count=Number(a.slice(4));slots=Array.from({length:6},(_,n)=>n<count);picked=null;haptic('light');effect('reload');render()}return}switch(a){case 'home':case 'rules':case 'missions':go(a);break;case 'classic':start('Классика');break;case 'challenge':start('Испытание');break;case 'spin':if(page!=='game'||!['ready','reveal'].includes(phase))return;picked=null;selected=draw();phase='spinning';effect('spin');startWaitingAnimation();break;case 'edit':if(page==='game'&&phase==='reveal'){selected=null;phase='ready';render()}break;case 'reveal':if(page!=='game'||phase!=='reveal'||selected===null)return;shown=!slots[selected]?'empty':Math.random()<.1?'misfire':'hit';selected=null;phase='resolving';haptic(shown==='hit'?'medium':'soft');effect(shown);render();{const token=serial;setTimeout(()=>{if(token!==serial||page!=='game'||phase!=='resolving')return;if(shown!=='hit'){wins+=100;streak++;runScore++;best=Math.max(best,streak);if(runScore===1)events.track('first_round',{mode:'classic'});if(round===modes[mode])recordClassic();save();effect('win');go('win')}else{recordClassic();streak=0;save();effect('lose');go('lose')}},motion&&!reduced()?1050:0)}break;case 'next':if(round<modes[mode]){round++;phase='ready';selected=null;shown=null;go('game');effect('reload')}else go('home');break;case 'exit':recordClassic();streak=0;save();go('home');break;case 'again':start(mode);break;case 'sound':sound=!sound;if(!sound)cancelTest();save();if(sound)audio(true);syncAudio();render();updateAudioStatus();break;case 'testaudio':testAudio();break;case 'music':music=!music;save();syncAudio();render();break;case 'motion':allowDrum(!motion||!!tg&&reduceSpin());save();render();break;case 'enable-media':enableMedia();break}}
+function act(a){if(/^ammo[1-4]$/.test(a)){if(page==='game'&&phase==='ready'){count=Number(a.slice(4));slots=Array.from({length:6},(_,n)=>n<count);picked=null;haptic('light');effect('reload');render()}return}switch(a){case 'home':case 'rules':case 'missions':go(a);break;case 'classic':start('Классика');break;case 'challenge':start('Испытание');break;case 'spin':if(page!=='game'||!['ready','reveal'].includes(phase))return;picked=null;selected=draw();phase='spinning';effect('spin');startWaitingAnimation();break;case 'edit':if(page==='game'&&phase==='reveal'){selected=null;phase='ready';render()}break;case 'reveal':if(page!=='game'||phase!=='reveal'||selected===null)return;shown=!slots[selected]?'empty':Math.random()<.1?'misfire':'hit';selected=null;phase='resolving';haptic(shown==='hit'?'medium':'soft');effect(shown);render();{const token=serial;setTimeout(()=>{if(token!==serial||page!=='game'||phase!=='resolving')return;if(shown!=='hit'){wins+=100;streak++;runScore++;best=Math.max(best,streak);if(runScore===1)events.track('first_round',{mode:'classic'});if(round===modes[mode])recordClassic();save();effect('win');go('win')}else{recordClassic();streak=0;save();effect('lose');go('lose')}},motion&&!reduced()?1050:0)}break;case 'next':if(round<modes[mode]){round++;phase='ready';selected=null;shown=null;go('game');effect('reload')}else go('home');break;case 'exit':recordClassic();streak=0;save();go('home');break;case 'again':start(mode);break;case 'sound':sound=!sound;if(!sound)cancelTest();save();if(sound)audio(true);syncAudio();render();updateAudioStatus();break;case 'testaudio':testAudio();break;case 'music':music=!music;save();syncAudio();render();break;case 'motion':motion=!motion;save();render();break;case 'enable-media':enableMedia();break}}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.slot!==undefined){if(sound)syncAudio();pickSlot(Number(b.dataset.slot));return}if(sound){audio();syncAudio();if(page==='splash')effect('enter');else if(!['classic','challenge','duel','spin','reveal','next','again','sound','music'].includes(b.dataset.action))effect('click')}if(b.dataset.go)go(b.dataset.go);else if(b.dataset.action)act(b.dataset.action)});document.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-slot]');if(!b||page!=='game'||phase!=='ready'||!slots[Number(b.dataset.slot)])return;drag={from:Number(b.dataset.slot),id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};b.setPointerCapture?.(e.pointerId)});
 document.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>8){drag.moved=true;let ghost=$('drag-ghost');if(!ghost){ghost=document.createElement('div');ghost.id='drag-ghost';ghost.className='drag-ghost';document.body.append(ghost)}ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');document.querySelectorAll('.drop-target').forEach(x=>x.classList.remove('drop-target'));if(el&&!slots[Number(el.dataset.slot)])el.classList.add('drop-target')}});
 document.addEventListener('pointerup',e=>{if(!drag||drag.id!==e.pointerId)return;const d=drag;drag=null;$('drag-ghost')?.remove();document.querySelectorAll('.drop-target').forEach(x=>x.classList.remove('drop-target'));if(!d.moved)return;const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');if(el){if(sound)syncAudio();moveSlot(d.from,Number(el.dataset.slot))}e.preventDefault();suppressClick=true;setTimeout(()=>suppressClick=false,250)});
@@ -865,7 +865,7 @@ function updateStorage(s){storageStatus=s;showStorage()}
 async function flushCloud(){if(!cloudReady||cloudBusy||cloudPending===null)return;cloudBusy=true;const value=cloudPending;cloudPending=null;try{if(await cloudCall('setItem',KEY,value)!==true)throw Error('not stored');updateStorage('Облако Telegram · сохранено'+(localOK?' + копия на устройстве':''))}catch{cloudReady=false;updateStorage(localOK?'Облако недоступно · копия на устройстве':'Ошибка сохранения · только в памяти')}finally{cloudBusy=false;if(cloudReady&&cloudPending!==null)flushCloud()}}
 function save(){if(booting)return;const raw=collect();const ok=writeLocal(scope,raw);if(raw.length>4096){updateStorage(ok?'Размер превышен · копия на устройстве':'Ошибка сохранения');return}if(cloudReady){cloudPending=raw;updateStorage('Облако Telegram · сохранение…');flushCloud()}else updateStorage(ok?(tg?'Облако недоступно · копия на устройстве':'Локально · это устройство'):'Хранилище недоступно · только в памяти')}
 function refreshPeriod(){const d=dayNum(),w=weekNum();if(data.day!==d){data.day=d;data.dayCount=0}if(data.week!==w){data.week=w;data.weekCount=0}data.claims=data.claims.filter(k=>k.startsWith('a')||k==='d'+d||k==='w'+w);if(data.seen!==d){if(data.seen===d-1){data.days=cap(data.days+1);events.track('returned_next_day')}else data.days=1;data.seen=d}currentDate=d}
-async function loadProgress(){scope=tg&&Number.isSafeInteger(user?.id)&&user.id>0?KEY+'-tg-'+String(user.id):KEY;const scoped=clean(parse(readLocal(scope)));const legacyClaimed=readLocal('club-legacy-migrated')==='yes';let chosen=scoped||(!legacyClaimed?migrate():fresh());if(tg?.CloudStorage&&user?.id){try{const raw=await cloudCall('getItem',KEY);const remote=clean(parse(raw));if(raw&&!remote)throw Error('unsupported version');if(remote&&(!scoped||remote.updated>=scoped.updated))chosen=remote;cloudReady=true}catch{cloudReady=false}}apply(chosen);drumOptIn=!!tg&&motion&&reduced()&&readLocal(scope+'-drum')==='yes';refreshPeriod();booting=false;save();if(localOK)writeLocal('club-legacy-migrated','yes');render();events.track('opened')}
+async function loadProgress(){scope=tg&&Number.isSafeInteger(user?.id)&&user.id>0?KEY+'-tg-'+String(user.id):KEY;const scoped=clean(parse(readLocal(scope)));const legacyClaimed=readLocal('club-legacy-migrated')==='yes';let chosen=scoped||(!legacyClaimed?migrate():fresh());if(tg?.CloudStorage&&user?.id){try{const raw=await cloudCall('getItem',KEY);const remote=clean(parse(raw));if(raw&&!remote)throw Error('unsupported version');if(remote&&(!scoped||remote.updated>=scoped.updated))chosen=remote;cloudReady=true}catch{cloudReady=false}}apply(chosen);refreshPeriod();booting=false;save();if(localOK)writeLocal('club-legacy-migrated','yes');render();events.track('opened')}
 const eventNames=new Set(['opened','play_clicked','first_round','share','returned_next_day','mission_completed']);
 const events=Object.freeze({track(name,params={}){if(!eventNames.has(name))return;const safe={};if(Object.hasOwn(modeNames,params.mode))safe.mode=params.mode;if(typeof params.mission==='string'&&/^[dwa][1-3]?$/.test(params.mission))safe.mission=params.mission;const item={name,at:Date.now(),params:safe};let arr=parse(readLocal('club-events-v1'));if(!Array.isArray(arr))arr=[];arr.push(item);writeLocal('club-events-v1',JSON.stringify(arr.slice(-100)));console.info('[club event]',item)},async flush(){return API.sendEvents()}});
 function notify(text){$('toast').textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',3000)}
@@ -896,18 +896,11 @@ function missionList(){refreshPeriod();const items=[['a1','Достижение'
 function missionHtml(){return missionList().map(([id,title,desc,v,max,award])=>'<div class="panel stack"><span class="tag">'+title+'</span><strong>'+desc+'</strong><small>'+Math.min(v,max)+' / '+max+' · '+award+' очков</small><progress aria-label="'+desc+'" max="'+max+'" value="'+Math.min(v,max)+'"></progress>'+(data.claims.includes(id)?'<p class="muted">Награда получена</p>':v>=max?btn('Получить награду','claim-'+id,'gold'):'')+'</div>').join('')}
 function dailyPanel(){refreshPeriod();return '<div class="panel daily"><strong>Серия посещений: '+data.days+' дн.</strong><small>Новый день в 00:00 UTC. Без обязательных игр.</small>'+(data.bonus===dayNum()?'<span class="muted">Бонус сегодня получен</span>':btn('Забрать 30 очков','bonus','gold'))+'</div>'}
 function skinHtml(){return Object.entries(SKINS).map(([id,x])=>'<div class="panel stack"><strong>'+x.name+'</strong><div class="skin-preview" style="--sample:'+x.color+'"></div>'+(data.skin===id?'<small>Выбрано</small>':btn(data.owned.includes(id)?'Выбрать':'Открыть за '+x.price+' очков','skin-'+id,data.owned.includes(id)?'':'gold'))+'</div>').join('')}
-// An exception for this device's drum only. Never change OS preferences or
-// turn motion and sound back on merely because a saved game was loaded.
-let drumOptIn = false;
-const reduceSpin = () => reduced() && !drumOptIn;
-function allowDrum(value) {
-  motion = value;
-  drumOptIn = !!tg && value && reduced();
-  if (tg) writeLocal(scope+'-drum', drumOptIn ? 'yes' : 'no');
-}
+// The in-game switch controls the drum. Reduced motion still applies to
+// decorative effects, but must not silently disable the core game animation.
 function mediaOption() {
   if (booting || !tg) return '';
-  const silent = !music || !sound, still = !motion || reduceSpin();
+  const silent = !music || !sound, still = !motion;
   if (!silent && !still) return '';
   const label = silent && still ? 'Включить музыку и вращение' :
     silent ? 'Включить музыку' : 'Включить вращение';
@@ -916,12 +909,12 @@ function mediaOption() {
 function enableMedia() {
   if (!tg || page !== 'splash') return;
   sound = music = true;
-  allowDrum(true);
+  motion = true;
   audio(true);
   save();
   render();
 }
-let spinReduced = false, spinVisibility = null;
+let spinVisibility = null;
 let spinFrame = 0, spinEndTimer = 0;
 const spinDuration = 1580;
 
@@ -949,11 +942,7 @@ function drumAngle(t) {
 
 function startWaitingAnimation() {
   cancelSpin();
-  spinReduced = reduceSpin();
   const token = serial;
-  const duration = !motion ? 0 : spinReduced ? 700 : spinDuration;
-  render();
-  const surface = document.querySelector('.side-stage .drum-surface');
   const current = () => token === serial && page === 'game' && phase === 'spinning';
   function finish() {
     if (!current()) return;
@@ -962,11 +951,10 @@ function startWaitingAnimation() {
     effect('stop');
     render();
   }
-  if (!duration) return finish();
-  if (spinReduced || !surface) {
-    spinEndTimer = setTimeout(finish, duration);
-    return;
-  }
+  if (!motion) return finish();
+  render();
+  const surface = document.querySelector('.side-stage .drum-surface');
+  if (!surface) return finish();
   // Race the next frame with a timer. The winner cancels the other callback,
   // so a throttled WebView still draws the turn on one shared timeline.
   const paint = drumPainter(surface);
@@ -981,8 +969,8 @@ function startWaitingAnimation() {
     const now = performance.now();
     elapsed += Math.min(80, Math.max(0, now - last));
     last = now;
-    if (elapsed >= duration || reduceSpin() || !motion || !surface.isConnected) return finish();
-    paint(drumAngle(elapsed / duration));
+    if (elapsed >= spinDuration || !motion || !surface.isConnected) return finish();
+    paint(drumAngle(elapsed / spinDuration));
     schedule();
   }
   spinVisibility = active => {
@@ -1031,10 +1019,6 @@ go=function(next,isBack=false){if(booting)return;const prev=page;if((prev==='gam
 act=function(a){if(booting)return;if(currentDate!==dayNum()){refreshPeriod();save()}if(a.startsWith('claim-')){const item=missionList().find(x=>x[0]===a.slice(6));if(item&&item[3]>=item[4]&&!data.claims.includes(item[0])){data.claims.push(item[0]);wins=cap(wins+item[5]);save();events.track('mission_completed',{mission:item[0][0]});notify('Награда получена: +'+item[5]);render()}return}if(a.startsWith('skin-')){const id=a.slice(5),x=SKINS[id];if(!Object.hasOwn(SKINS,id))return;if(!data.owned.includes(id)){if(wins<x.price)return notify('Недостаточно очков');wins-=x.price;data.owned.push(id)}data.skin=id;save();render();return}switch(a){case 'play':events.track('play_clicked');introStep=0;return go(data.intro?'home':'intro');case 'intro-next':if(introStep<2){introStep++;return render()}case 'intro-skip':data.intro=true;save();return go('home');case 'back':return back();case 'about':case 'skins':return go(a);case 'challenge-start':if(!challenge)return;return start(modeNames[challenge.mode]);case 'bonus':refreshPeriod();if(data.bonus!==dayNum()){data.bonus=dayNum();wins=cap(wins+30);save();notify('+30 очков');render()}return;case 'share':return shareLink();case 'share-project':return shareProject();case 'card':return shareCard();case 'download-card':return downloadCard();case 'copy-result':return copyResult();case 'haptic':data.settings.haptic=!data.settings.haptic;save();render();return;case 'fullscreen':sdk(()=>tg.isFullscreen?tg.exitFullscreen():tg.requestFullscreen());return;case 'exit':return go('home');default:return baseAct(a)}};
 $('back').onclick=back;$('settings').onclick=()=>go('settings');render();
 const motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)');const onMotionChange=()=>{
-  if (drumOptIn) {
-    drumOptIn=false;
-    writeLocal(scope+'-drum','no');
-  }
   if(page==='settings'||page==='splash')render();
 };if(motionQuery?.addEventListener)motionQuery.addEventListener('change',onMotionChange);else motionQuery?.addListener?.(onMotionChange);
 let started=false;function boot(){if(started)return;started=true;connectTelegram();challenge=parseChallenge();loadProgress()}
